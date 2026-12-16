@@ -4,6 +4,8 @@ death with backoff, and stop. Popen is faked; no claude ever runs."""
 from __future__ import annotations
 
 import json
+import os
+import signal
 import subprocess
 
 import pytest
@@ -19,9 +21,10 @@ POLL = PollEvent(active=None, headroom={}, threshold=90.0)
 
 
 class FakeProc:
-    def __init__(self, argv, env=None, stdout=None, hang=False):
+    def __init__(self, argv, pid, env=None, stdout=None, start_new_session=False, hang=False):
         self.argv, self.env, self.stdout = argv, env, stdout
-        self.pid = 4242
+        self.start_new_session = start_new_session
+        self.pid = pid
         self.returncode = None
         self.hang = hang
         self.calls: list[str] = []
@@ -47,6 +50,7 @@ class FakeProc:
 class Harness:
     def __init__(self, monkeypatch):
         monkeypatch.setattr(remote_control.shutil, "which", lambda _: "/bin/claude")
+        monkeypatch.setattr(remote_control.os, "killpg", self._killpg, raising=False)
         self.identity = A
         self.now = 1000.0
         self.procs: list[FakeProc] = []
@@ -59,9 +63,17 @@ class Harness:
         )
 
     def _popen(self, argv, **kwargs):
-        proc = FakeProc(argv, hang=self.hang, **kwargs)
+        proc = FakeProc(argv, pid=-(len(self.procs) + 1), hang=self.hang, **kwargs)
         self.procs.append(proc)
         return proc
+
+
+    def _killpg(self, pgid, sig):
+        proc = next(p for p in self.procs if p.pid == pgid)
+        if sig == signal.SIGTERM:
+            proc.terminate()
+        else:
+            proc.kill()
 
 
 @pytest.fixture
@@ -168,3 +180,9 @@ def test_default_identity_reads_the_default_login(temp_home, monkeypatch):
     )
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(temp_home / "other"))
     assert RemoteControlSupervisor()._identity() == A
+
+
+@pytest.mark.skipif(os.name != "posix", reason="process groups are POSIX")
+def test_server_runs_in_its_own_process_group(h):
+    h.sup.start()
+    assert h.procs[0].start_new_session is True

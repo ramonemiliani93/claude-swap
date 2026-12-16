@@ -158,6 +158,9 @@ class RemoteControlSupervisor:
             [claude_bin, "remote-control", *self.extra_args],
             env=env,
             stdout=self.stdout,
+            # Own process group, so stopping also ends the per-conversation
+            # sessions the server spawns (POSIX only).
+            start_new_session=os.name == "posix",
         )
         self._backoff_warned = False
         who = identity[0] if identity else "the default login"
@@ -168,12 +171,24 @@ class RemoteControlSupervisor:
         proc, self._proc = self._proc, None
         if proc is None or proc.poll() is not None:
             return
-        proc.terminate()
+        self._signal(proc, terminate=True)
         try:
             proc.wait(timeout=STOP_TIMEOUT_SECONDS)
         except subprocess.TimeoutExpired:
-            proc.kill()
+            self._signal(proc, terminate=False)
             proc.wait()
+
+    @staticmethod
+    def _signal(proc, *, terminate: bool) -> None:
+        if os.name == "posix":
+            import signal
+
+            try:
+                os.killpg(proc.pid, signal.SIGTERM if terminate else signal.SIGKILL)
+                return
+            except (ProcessLookupError, PermissionError):
+                pass
+        proc.terminate() if terminate else proc.kill()
 
     @staticmethod
     def _warn(message: str) -> None:
