@@ -71,6 +71,14 @@ Claude Code asks because continuing shares the conversation's history with the a
 
 This behaviour is recent and still changing; Claude Code's [changelog](https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md) has the details for your version.
 
+## Remote Control
+
+`cswap auto --remote-control` keeps a `claude remote-control` server running on whichever account is active, so a phone connected through Remote Control always has a live server. It starts the server with the loop, restarts it right after each switch, and on every check restarts it if it has exited or if the default login now names another account (a `cswap switch`, a menu bar switch or a `/login` made elsewhere is picked up within one poll interval). A server that keeps exiting is restarted at most once a minute, with a warning. Arguments after `--` are passed to `claude remote-control` (`cswap auto --remote-control -- --name laptop`). The server is stopped when `cswap auto` exits, on Ctrl-C and on SIGTERM.
+
+It runs plain `claude` on the default login: `CLAUDE_CONFIG_DIR` and the variables that override its login are left out of its environment. With `--json` its output goes to stderr so stdout stays the event stream; otherwise it shares the terminal. It works with `--dry-run` (the server is kept running; nothing switches) and not with `--once`.
+
+The menu bar does the same while its auto-switch runs and `cswap config set remoteControl.enabled true` is set. The setting is read when auto-switch starts, so turn auto-switch off and on again to apply a change. Turning auto-switch off, or quitting, stops the server.
+
 ## Cron and systemd timers
 
 For cron/systemd timers, `--once` reports the outcome in its exit code (`0` switched, `1` error, `2` nothing to do, `3` blocked — no viable target), and `--json` emits one JSON event per line:

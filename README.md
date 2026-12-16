@@ -97,6 +97,7 @@ cswap auto --model Fable             # also switch when the Fable weekly limit i
 cswap auto --strategy weekly-first   # spend the soonest-expiring weekly quota first
 cswap auto --once                    # single check-and-switch, for cron/scripts
 cswap auto --dry-run                 # log what it would do, never switch
+cswap auto --remote-control          # keep a `claude remote-control` server on the active account
 ```
 
 Claude Code may pause an open session after an account switch. If you want it to continue on the new account without asking, run `cswap config set claude.disableAccountDialog true` before starting Claude Code. See [Running alongside Claude Code](https://github.com/realiti4/claude-swap/blob/main/docs/auto-switch.md#running-alongside-claude-code).
@@ -337,6 +338,7 @@ cswap config set updates.check false      # no daily PyPI lookup for the "newer 
 cswap config set usage.headerProbe true   # opt in: setup-token usage via a 1-token request (see "add-token")
 cswap config set usage.fableProbe true    # opt in: also their Fable weekly limit, via a 1-token Fable request
 cswap config set usage.requestLog true    # opt in: log one line per usage request (slot, token tag, request id, cf-ray)
+cswap config set remoteControl.enabled true  # menu bar auto-switch keeps Remote Control on the active account
 cswap config unset autoswitch.threshold   # back to the default
 cswap config path                         # where settings.json lives
 ```

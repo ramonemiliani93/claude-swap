@@ -2025,6 +2025,84 @@ class TestAutoCommand:
         assert excinfo.value.code == 1
         assert "nope" in capsys.readouterr().err  # printer.error -> stderr
 
+    class SwitchingEngine(FakeEngine):
+        """run_loop emits a poll, a real switch, then ends (or is interrupted)."""
+
+        interrupt = False
+
+        def run_loop(self):
+            from claude_swap.autoswitch import PollEvent, SwitchEvent
+
+            self.on_event(PollEvent(active=None, headroom={}, threshold=90.0))
+            self.on_event(SwitchEvent(trigger="proactive", from_ref=None, to_ref=None))
+            if type(self).interrupt:
+                raise KeyboardInterrupt
+            return 0
+
+    def _run_remote_control(self, argv, temp_home):
+        (temp_home / ".claude.json").write_text(json.dumps(
+            {"oauthAccount": {"emailAddress": "a@example.com", "organizationUuid": "o"}}
+        ))
+        procs = []
+
+        class Proc:
+            pid = 1
+
+            def __init__(self, cmd, env=None, stdout=None):
+                self.cmd, self.stdout, self.returncode = cmd, stdout, None
+                procs.append(self)
+
+            def poll(self):
+                return self.returncode
+
+            def terminate(self):
+                self.returncode = -15
+
+            def wait(self, timeout=None):
+                return self.returncode
+
+        with patch("claude_swap.autoswitch.AutoSwitchEngine", self.SwitchingEngine), \
+             patch("claude_swap.remote_control.shutil.which", return_value="/bin/claude"), \
+             patch("claude_swap.remote_control.subprocess.Popen", Proc), \
+             patch("os.geteuid", return_value=1000, create=True), \
+             patch.object(sys, "argv", ["claude-swap", "auto", *argv]):
+            with pytest.raises(SystemExit) as excinfo:
+                cli.main()
+        return excinfo.value.code, procs
+
+    def test_remote_control_starts_restarts_on_switch_and_stops(self, temp_home):
+        code, procs = self._run_remote_control(
+            ["--remote-control", "--", "--name", "laptop"], temp_home
+        )
+        assert code == 0
+        assert len(procs) == 2  # started, restarted after the switch
+        assert procs[0].cmd == ["/bin/claude", "remote-control", "--name", "laptop"]
+        assert procs[0].stdout is None
+        assert all(p.returncode == -15 for p in procs)  # both stopped
+
+    def test_remote_control_is_stopped_on_ctrl_c(self, temp_home, monkeypatch):
+        monkeypatch.setattr(self.SwitchingEngine, "interrupt", True)
+        code, procs = self._run_remote_control(["--remote-control"], temp_home)
+        assert code == 130
+        assert procs[-1].returncode == -15
+
+    def test_remote_control_json_keeps_stdout_for_events(self, temp_home, capsys):
+        code, procs = self._run_remote_control(["--remote-control", "--json"], temp_home)
+        assert code == 0
+        assert procs[0].stdout is sys.stderr
+        out, err = capsys.readouterr()
+        assert [json.loads(line)["event"] for line in out.splitlines()] == ["poll", "switch"]
+        assert "Remote Control started" in err
+
+    @pytest.mark.parametrize(
+        "argv",
+        [["--remote-control", "--once"], ["--", "--name", "x"]],
+        ids=["once", "args-without-flag"],
+    )
+    def test_remote_control_usage_errors(self, temp_home, capsys, argv):
+        assert self._run(argv, temp_home) == 2
+        assert not self.FakeEngine.instances
+
 
 class TestUnclaimedCommand:
     """Minor 2: the operator escape hatch for a stash row.

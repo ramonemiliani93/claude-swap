@@ -1290,6 +1290,8 @@ Examples:
   cswap auto --json                # one JSON event per line (for scripts)
   cswap auto --once; echo $?       # single tick, outcome in exit code
   cswap auto --dry-run             # log decisions, never actually switch
+  cswap auto --remote-control      # keep `claude remote-control` on the active account
+  cswap auto --remote-control -- --name laptop   # args after -- go to it
 
 Defaults live in settings.json in the backup root; flags override them.
         """,
@@ -1374,11 +1376,27 @@ Defaults live in settings.json in the backup root; flags override them.
         help="Evaluate and report, but never switch or write state",
     )
     parser.add_argument(
+        "--remote-control",
+        action="store_true",
+        help=(
+            "Keep a `claude remote-control` server running on the active "
+            "account, restarted after each switch (loop mode only)"
+        ),
+    )
+    parser.add_argument(
         "--debug",
         action="store_true",
         help="Enable debug logging",
     )
+    rc_args: list[str] = []
+    if "--" in argv:
+        split = argv.index("--")
+        argv, rc_args = argv[:split], argv[split + 1 :]
     args = parser.parse_args(argv)
+    if args.remote_control and args.once:
+        parser.error("--remote-control needs the loop; it cannot be used with --once")
+    if rc_args and not args.remote_control:
+        parser.error("arguments after -- are for --remote-control")
 
     from claude_swap.autoswitch import AutoSwitchEngine, AutoSwitchEvent, pct_label
     from claude_swap.paths import get_claude_settings_path
@@ -1403,6 +1421,20 @@ Defaults live in settings.json in the backup root; flags override them.
             line = dimmed(line)
         print(f"{stamp}  {line}", flush=True)
 
+    emit = jsonl_emit if args.json else human_emit
+    supervisor = None
+    if args.remote_control:
+        from claude_swap.remote_control import RemoteControlSupervisor
+
+        # In --json mode stdout is the event stream, so the server writes to stderr.
+        supervisor = RemoteControlSupervisor(
+            rc_args, stdout=sys.stderr if args.json else None
+        )
+
+        def emit(event: AutoSwitchEvent, _emit=emit) -> None:
+            _emit(event)
+            supervisor.on_event(event)
+
     try:
         switcher = ClaudeAccountSwitcher(debug=args.debug)
         if sys.platform != "win32":
@@ -1414,7 +1446,7 @@ Defaults live in settings.json in the backup root; flags override them.
         engine = AutoSwitchEngine(
             switcher,
             settings,
-            jsonl_emit if args.json else human_emit,
+            emit,
             dry_run=args.dry_run,
         )
 
@@ -1450,6 +1482,8 @@ Defaults live in settings.json in the backup root; flags override them.
                     ),
                     file=sys.stderr,
                 )
+        if supervisor is not None:
+            supervisor.start()
         sys.exit(engine.run_loop())
     except ClaudeSwitchError as e:
         if args.json:
@@ -1463,6 +1497,9 @@ Defaults live in settings.json in the backup root; flags override them.
             file=sys.stderr if args.json else sys.stdout,
         )
         sys.exit(130)
+    finally:
+        if supervisor is not None:
+            supervisor.stop()
 
 
 def _config_command(argv: list[str]) -> None:

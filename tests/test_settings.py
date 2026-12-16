@@ -19,6 +19,7 @@ from claude_swap.settings import (
     atomic_write_json,
     AutoSwitchSettings,
     ClaudeSettings,
+    RemoteControlSettings,
     RunSettings,
     UiSettings,
     UnrecognizedKey,
@@ -35,6 +36,7 @@ from claude_swap.settings import (
     load_run_settings,
     load_settings,
     load_ui_settings,
+    load_remote_control_settings,
     load_update_settings,
     load_usage_settings,
     log_unrecognized_keys,
@@ -267,6 +269,24 @@ class TestUpdateSettings:
         assert "updates" not in json.loads(settings_path(tmp_path).read_text())
 
 
+class TestRemoteControlSettings:
+    def test_off_by_default(self, tmp_path: Path):
+        assert load_remote_control_settings(tmp_path) == RemoteControlSettings(enabled=False)
+
+    def test_non_boolean_falls_back_to_default(self, tmp_path: Path):
+        settings_path(tmp_path).write_text(json.dumps({"remoteControl": {"enabled": "yes"}}))
+        assert load_remote_control_settings(tmp_path).enabled is False
+
+    def test_set_and_unset_enabled(self, tmp_path: Path):
+        assert set_setting(tmp_path, "remoteControl.enabled", "true") is True
+        raw = json.loads(settings_path(tmp_path).read_text())
+        assert raw == {"schemaVersion": 1, "remoteControl": {"enabled": True}}
+        assert load_remote_control_settings(tmp_path).enabled is True
+        assert unrecognized_keys(tmp_path) == []
+        assert unset_setting(tmp_path, "remoteControl.enabled") is True
+        assert load_remote_control_settings(tmp_path).enabled is False
+
+
 class TestUsageSettings:
     def test_missing_file_leaves_header_probe_off(self, tmp_path: Path):
         # Opt-in: each probe is a real inference request on the subscription.
@@ -348,6 +368,9 @@ class TestSettingSpecs:
         assert by_section["usage"] == {
             f.name for f in UsageSettings.__dataclass_fields__.values()
         }
+        assert by_section["remoteControl"] == {
+            f.name for f in RemoteControlSettings.__dataclass_fields__.values()
+        }
 
     def test_defaults_match_dataclass(self):
         sources = {
@@ -357,6 +380,7 @@ class TestSettingSpecs:
             "run": RunSettings(),
             "updates": UpdateSettings(),
             "usage": UsageSettings(),
+            "remoteControl": RemoteControlSettings(),
         }
         for spec in SETTING_SPECS.values():
             assert spec.default == getattr(sources[spec.section], spec.field)

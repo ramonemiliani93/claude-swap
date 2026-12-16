@@ -2,7 +2,8 @@
 
 One versioned JSON file for user-tunable claude-swap preferences, written
 atomically with the backup dir's 0600/0700 modes. v1 carries the
-``autoswitch``, ``claude``, ``ui``, ``run``, ``updates`` and ``usage`` sections; other sections can
+``autoswitch``, ``claude``, ``ui``, ``run``, ``updates``, ``usage`` and
+``remoteControl`` sections; other sections can
 be added additively.
 Unknown keys (future fields, other tools' experiments) survive a round trip.
 One key reaches outside the backup root: ``claude.disableAccountDialog`` is
@@ -163,6 +164,19 @@ class ClaudeSettings:
     disable_account_dialog: bool = False
 
 
+@dataclass(frozen=True)
+class RemoteControlSettings:
+    """Menu bar Remote Control (``remoteControl`` section).
+
+    ``enabled``: while the menu bar's auto-switch runs, keep a
+    ``claude remote-control`` server running on the active account and
+    restart it when the account changes (``claude_swap.remote_control``).
+    `cswap auto` takes ``--remote-control`` instead.
+    """
+
+    enabled: bool = False
+
+
 _SECTION_DEFAULT_SOURCES = {
     "autoswitch": AutoSwitchSettings,
     "claude": ClaudeSettings,
@@ -170,6 +184,7 @@ _SECTION_DEFAULT_SOURCES = {
     "run": RunSettings,
     "updates": UpdateSettings,
     "usage": UsageSettings,
+    "remoteControl": RemoteControlSettings,
 }
 
 
@@ -273,6 +288,10 @@ SETTING_SPECS: dict[str, SettingSpec] = {
         SettingSpec(
             "usage", "requestLog", "request_log", "bool",
             help="Log one line per usage request (slot, token tag, request id, cf-ray) to trace a 429 (opt-in)",
+        ),
+        SettingSpec(
+            "remoteControl", "enabled", "enabled", "bool",
+            help="Menu bar auto-switch keeps a `claude remote-control` server running on the active account",
         ),
     )
 }
@@ -744,6 +763,13 @@ def load_usage_settings(backup_root: Path) -> UsageSettings:
     return UsageSettings(**values)
 
 
+def load_remote_control_settings(backup_root: Path) -> RemoteControlSettings:
+    """Load the remoteControl section; missing/corrupt file or non-boolean → default."""
+    section = _read_raw(settings_path(backup_root)).get("remoteControl")
+    value = section.get("enabled") if isinstance(section, dict) else None
+    return RemoteControlSettings(enabled=value) if isinstance(value, bool) else RemoteControlSettings()
+
+
 def save_settings(backup_root: Path, settings: AutoSwitchSettings) -> None:
     """Write the autoswitch section, preserving unknown keys and sections."""
     path = settings_write_path(backup_root)
@@ -917,6 +943,7 @@ def effective_settings(backup_root: Path) -> list[tuple[SettingSpec, object, boo
         "run": load_run_settings(backup_root),
         "updates": load_update_settings(backup_root),
         "usage": load_usage_settings(backup_root),
+        "remoteControl": load_remote_control_settings(backup_root),
     }
     rows = []
     for spec in SETTING_SPECS.values():

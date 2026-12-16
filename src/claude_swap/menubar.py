@@ -792,7 +792,12 @@ def run(switcher) -> int:
     )
 
     from claude_swap.autoswitch import AutoSwitchEngine
-    from claude_swap.settings import load_settings, set_setting
+    from claude_swap.remote_control import RemoteControlSupervisor
+    from claude_swap.settings import (
+        load_remote_control_settings,
+        load_settings,
+        set_setting,
+    )
     from claude_swap.snapshot_source import SnapshotSource
 
     settings_path = switcher.backup_dir / "menubar_settings.json"
@@ -820,6 +825,9 @@ def run(switcher) -> int:
             # Auto-switch engine (the same one `cswap auto` runs), hosted in a
             # background thread while enabled.
             self._engine = None
+            # `claude remote-control` kept on the active account while the
+            # engine runs with remoteControl.enabled on.
+            self._remote_control = None
             # Why the engine is not running although auto-switch is enabled:
             # a failed start or a thread that died. Shown in the health row.
             self._engine_failure: str | None = None
@@ -960,14 +968,29 @@ def run(switcher) -> int:
             """Run the core AutoSwitchEngine (live) in a background thread."""
             if self._engine is not None:
                 return
+            on_event = self._on_engine_event
+            if load_remote_control_settings(self.switcher.backup_dir).enabled:
+                remote_control = RemoteControlSupervisor()
+                try:
+                    remote_control.start()
+                except Exception as e:
+                    self.switcher._logger.warning("remote-control failed to start: %s", e)
+                    rumps.notification("claude-swap", "Remote Control failed to start", str(e))
+                else:
+                    self._remote_control = remote_control
+
+                    def on_event(event):
+                        remote_control.on_event(event)
+                        self._on_engine_event(event)
             try:
                 engine = AutoSwitchEngine(
                     self.switcher,
                     load_settings(self.switcher.backup_dir),
-                    self._on_engine_event,
+                    on_event,
                     dry_run=False,
                 )
             except Exception as e:  # never let a bad start crash the menu bar
+                self._stop_remote_control()
                 self.switcher._logger.warning("auto-switch engine failed to start: %s", e)
                 rumps.notification("claude-swap", "Auto-switch failed to start", str(e))
                 self._engine_failure = str(e)
@@ -994,6 +1017,12 @@ def run(switcher) -> int:
                 self._engine.stop()
                 self._engine = None
             self._engine_failure = None
+            self._stop_remote_control()
+
+        def _stop_remote_control(self):
+            if self._remote_control is not None:
+                self._remote_control.stop()
+                self._remote_control = None
 
         def _restart_engine(self):
             """Apply changed core settings by restarting the running engine."""
@@ -1039,6 +1068,7 @@ def run(switcher) -> int:
                     # longer fetched, and the menu kept looking enabled.
                     if engine_exit_applies(self._engine, ev.engine):
                         self._engine = None
+                        self._stop_remote_control()
                         self._engine_failure = ev.human()
                         self.switcher._logger.warning(
                             "auto-switch stopped (%s); the menu bar keeps showing "
