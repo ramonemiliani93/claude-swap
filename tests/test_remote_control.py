@@ -21,9 +21,8 @@ POLL = PollEvent(active=None, headroom={}, threshold=90.0)
 
 
 class FakeProc:
-    def __init__(self, argv, pid, env=None, stdout=None, cwd=None, start_new_session=False, hang=False):
+    def __init__(self, argv, pid, env=None, stdout=None, cwd=None, hang=False):
         self.argv, self.env, self.stdout = argv, env, stdout
-        self.start_new_session = start_new_session
         self.cwd = cwd
         self.pid = pid
         self.returncode = None
@@ -51,7 +50,6 @@ class FakeProc:
 class Harness:
     def __init__(self, monkeypatch):
         monkeypatch.setattr(remote_control.shutil, "which", lambda _: "/bin/claude")
-        monkeypatch.setattr(remote_control.os, "killpg", self._killpg, raising=False)
         self.identity = A
         self.now = 1000.0
         self.procs: list[FakeProc] = []
@@ -67,14 +65,6 @@ class Harness:
         proc = FakeProc(argv, pid=-(len(self.procs) + 1), hang=self.hang, **kwargs)
         self.procs.append(proc)
         return proc
-
-
-    def _killpg(self, pgid, sig):
-        proc = next(p for p in self.procs if p.pid == pgid)
-        if sig == signal.SIGTERM:
-            proc.terminate()
-        else:
-            proc.kill()
 
 
 @pytest.fixture
@@ -183,13 +173,86 @@ def test_default_identity_reads_the_default_login(temp_home, monkeypatch):
     assert RemoteControlSupervisor()._identity() == A
 
 
-@pytest.mark.skipif(os.name != "posix", reason="process groups are POSIX")
-def test_server_runs_in_its_own_process_group(h):
-    h.sup.start()
-    assert h.procs[0].start_new_session is True
-
-
 def test_server_runs_in_the_given_folder(h):
     h.sup.cwd = "/work"
     h.sup.start()
     assert h.procs[0].cwd == "/work"
+
+
+def _pointer(projects, served, session):
+    folder = projects / "-served"
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / "bridge-pointer.json"
+    path.write_text(json.dumps({"sessionId": session, "dir": str(served)}))
+    return path
+
+
+def test_switching_back_reattaches_the_accounts_last_conversation(h, tmp_path):
+    served = tmp_path / "work"
+    served.mkdir()
+    projects = tmp_path / "projects"
+    h.sup.cwd = str(served)
+    h.sup.state_dir = tmp_path / "state"
+    h.sup.projects_dir = projects
+    h.sup.start()
+    pointer = _pointer(projects, served, "session_a")  # the server under A writes it
+    h.identity = B
+    h.sup.ensure()
+    assert json.loads(pointer.read_text())["sessionId"] == "session_a"  # B has nothing saved
+    _pointer(projects, served, "session_b")  # the server under B replaces it
+    h.identity = A
+    h.sup.ensure()
+    assert json.loads(pointer.read_text())["sessionId"] == "session_a"
+    h.identity = B
+    h.sup.ensure()
+    assert json.loads(pointer.read_text())["sessionId"] == "session_b"
+
+
+def test_a_pointer_for_another_folder_is_not_touched(h, tmp_path):
+    projects = tmp_path / "projects"
+    other = _pointer(projects, tmp_path / "elsewhere", "session_x")
+    h.sup.cwd = str(tmp_path)
+    h.sup.state_dir = tmp_path / "state"
+    h.sup.projects_dir = projects
+    h.sup.start()
+    h.identity = B
+    h.sup.ensure()
+    assert not list((tmp_path / "state").glob("pointers/*"))
+    assert json.loads(other.read_text())["sessionId"] == "session_x"
+
+
+def test_start_stops_a_leftover_server_named_by_the_pid_file(h, tmp_path, monkeypatch):
+    state = tmp_path / "state"
+    state.mkdir()
+    (state / "server.pid").write_text("777\n")
+    alive = {777: "/usr/local/bin/claude remote-control"}
+    signals = []
+
+    def kill(pid, sig):
+        signals.append((pid, sig))
+        alive.pop(pid, None)
+
+    monkeypatch.setattr(remote_control.os, "kill", kill)
+    h.sup.state_dir = state
+    h.sup._process_command = alive.get
+    h.sup.start()
+    assert signals == [(777, signal.SIGTERM)]
+    assert (state / "server.pid").read_text().strip() == str(h.procs[0].pid)
+
+
+def test_a_pid_file_naming_another_program_stops_nothing(h, tmp_path, monkeypatch):
+    state = tmp_path / "state"
+    state.mkdir()
+    (state / "server.pid").write_text("777\n")
+    monkeypatch.setattr(remote_control.os, "kill", lambda *a: pytest.fail("signalled"))
+    h.sup.state_dir = state
+    h.sup._process_command = {777: "/usr/bin/vim"}.get
+    h.sup.start()
+    assert len(h.procs) == 1
+
+
+def test_stop_removes_the_pid_file(h, tmp_path):
+    h.sup.state_dir = tmp_path / "state"
+    h.sup.start()
+    h.sup.stop()
+    assert not (tmp_path / "state" / "server.pid").exists()

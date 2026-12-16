@@ -2048,7 +2048,7 @@ class TestAutoCommand:
         class Proc:
             pid = 1
 
-            def __init__(self, cmd, env=None, stdout=None, cwd=None, start_new_session=False):
+            def __init__(self, cmd, env=None, stdout=None, cwd=None):
                 self.cmd, self.stdout, self.returncode = cmd, stdout, None
                 procs.append(self)
 
@@ -2064,7 +2064,6 @@ class TestAutoCommand:
         with patch("claude_swap.autoswitch.AutoSwitchEngine", self.SwitchingEngine), \
              patch("claude_swap.remote_control.shutil.which", return_value="/bin/claude"), \
              patch("claude_swap.remote_control.subprocess.Popen", Proc), \
-             patch("claude_swap.remote_control.os.killpg", side_effect=ProcessLookupError, create=True), \
              patch("os.geteuid", return_value=1000, create=True), \
              patch.object(sys, "argv", ["claude-swap", "auto", *argv]):
             with pytest.raises(SystemExit) as excinfo:

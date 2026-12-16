@@ -1428,7 +1428,8 @@ Defaults live in settings.json in the backup root; flags override them.
 
         # In --json mode stdout is the event stream, so the server writes to stderr.
         supervisor = RemoteControlSupervisor(
-            rc_args, stdout=sys.stderr if args.json else None
+            rc_args,
+            stdout=sys.stderr if args.json else None,
         )
 
         def emit(event: AutoSwitchEvent, _emit=emit) -> None:
@@ -1437,6 +1438,8 @@ Defaults live in settings.json in the backup root; flags override them.
 
     try:
         switcher = ClaudeAccountSwitcher(debug=args.debug)
+        if supervisor is not None:
+            supervisor.state_dir = switcher.backup_dir / "remote-control"
         if sys.platform != "win32":
             if os.geteuid() == 0 and not switcher._is_running_in_container():
                 error("Error: Do not run this script as root (unless running in a container)")

@@ -970,9 +970,12 @@ def run(switcher) -> int:
                 return
             on_event = self._on_engine_event
             rc_settings = load_remote_control_settings(self.switcher.backup_dir)
-            if rc_settings.enabled:
+            # An engine restart (a settings change) keeps the running server,
+            # so its conversations carry on.
+            if rc_settings.enabled and self._remote_control is None:
                 remote_control = RemoteControlSupervisor(
-                    cwd=os.path.expanduser(rc_settings.directory or "~")
+                    cwd=os.path.expanduser(rc_settings.directory or "~"),
+                    state_dir=self.switcher.backup_dir / "remote-control",
                 )
                 try:
                     remote_control.start()
@@ -981,10 +984,12 @@ def run(switcher) -> int:
                     rumps.notification("claude-swap", "Remote Control failed to start", str(e))
                 else:
                     self._remote_control = remote_control
+            remote_control = self._remote_control
+            if remote_control is not None:
 
-                    def on_event(event):
-                        remote_control.on_event(event)
-                        self._on_engine_event(event)
+                def on_event(event):
+                    remote_control.on_event(event)
+                    self._on_engine_event(event)
             try:
                 engine = AutoSwitchEngine(
                     self.switcher,
@@ -1015,12 +1020,13 @@ def run(switcher) -> int:
             finally:
                 self._on_engine_event(EngineStoppedEvent(engine, error))
 
-        def _stop_engine(self):
+        def _stop_engine(self, keep_remote_control=False):
             if self._engine is not None:
                 self._engine.stop()
                 self._engine = None
             self._engine_failure = None
-            self._stop_remote_control()
+            if not keep_remote_control:
+                self._stop_remote_control()
 
         def _stop_remote_control(self):
             if self._remote_control is not None:
@@ -1030,7 +1036,7 @@ def run(switcher) -> int:
         def _restart_engine(self):
             """Apply changed core settings by restarting the running engine."""
             if self._engine is not None:
-                self._stop_engine()
+                self._stop_engine(keep_remote_control=True)
                 self._start_engine()
 
         def _on_engine_event(self, event):
@@ -1305,6 +1311,7 @@ def run(switcher) -> int:
             def cb(_sender):
                 if self._guard(lambda: self.switcher.switch_to(str(num))):
                     self._notify_switched()
+                    self._follow_switch_with_remote_control()
                     self.refresh_async()
             return cb
 
@@ -1312,8 +1319,15 @@ def run(switcher) -> int:
             def cb(_sender):
                 if self._guard(lambda: self.switcher.switch(strategy=strategy)):
                     self._notify_switched()
+                    self._follow_switch_with_remote_control()
                     self.refresh_async()
             return cb
+
+        def _follow_switch_with_remote_control(self):
+            # Off the main thread: stopping the server can take seconds.
+            remote_control = self._remote_control
+            if remote_control is not None:
+                threading.Thread(target=remote_control.check, daemon=True).start()
 
         def _make_remove(self, num):
             def cb(_sender):

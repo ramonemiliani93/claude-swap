@@ -77,9 +77,13 @@ This behaviour is recent and still changing; Claude Code's [changelog](https://g
 
 It runs plain `claude` on the default login: `CLAUDE_CONFIG_DIR` and the variables that override its login are left out of its environment. With `--json` its output goes to stderr so stdout stays the event stream; otherwise it shares the terminal. It works with `--dry-run` (the server is kept running; nothing switches) and not with `--once`.
 
-The menu bar does the same while its auto-switch runs and `cswap config set remoteControl.enabled true` is set. The setting is read when auto-switch starts, so turn auto-switch off and on again to apply a change. Turning auto-switch off, or quitting, stops the server.
+The menu bar does the same while its auto-switch runs and `cswap config set remoteControl.enabled true` is set. The setting is read when auto-switch starts, so turn auto-switch off and on again to apply a change. A switch from its menu moves the server at once; changing a setting from the menu restarts the engine but keeps the server and its conversations. Turning auto-switch off, or quitting, stops the server.
 
-Claude Code serves only a folder whose workspace trust has been accepted (run `claude` there once), and the server's sessions start in that folder. `cswap auto` serves the folder it was started in; the menu bar serves `remoteControl.directory` (`cswap config set remoteControl.directory ~/code`), or the home folder when it is unset. The server stops the sessions it started when it is stopped; if it does not exit within 5 seconds, its whole process group is killed.
+Claude Code serves only a folder whose workspace trust has been accepted (run `claude` there once), and only one server per folder; the server's sessions start in that folder. `cswap auto` serves the folder it was started in; the menu bar serves `remoteControl.directory` (`cswap config set remoteControl.directory ~/code`), or the home folder when it is unset.
+
+A conversation belongs to the account that started it, so a switch ends the old account's conversations. When you switch back, the account's last conversation in that folder is reattached: cswap saves Claude Code's pointer to it when the server stops and puts it back before the account's next server starts. Other conversations of that account stay in its history on claude.ai but are not reattached.
+
+The server stops the sessions it started when it is stopped; it is killed if it has not exited within 15 seconds. A server left running by a cswap that was killed outright is stopped the next time one starts.
 
 ## Cron and systemd timers
 
