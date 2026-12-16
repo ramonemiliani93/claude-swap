@@ -23,6 +23,14 @@ A server that keeps exiting is restarted at most once per
 Account changes are not held back by that limit. :meth:`stop` terminates the
 child, kills it after ``STOP_TIMEOUT_SECONDS``, and ends supervision: events
 that arrive afterwards start nothing.
+
+Measured with Claude Code 2.1.348 on macOS: the server refuses a folder whose
+workspace trust was never accepted ("Workspace not trusted"), so the folder
+it runs in matters; it runs with no terminal, stdin from /dev/null; it starts
+one ``claude --print --sdk-url ...`` child per conversation, and SIGTERM to
+the server ends those children too. On POSIX the server gets its own process
+group, and the kill after the timeout goes to the whole group so no
+conversation child outlives it.
 """
 
 from __future__ import annotations
@@ -191,7 +199,10 @@ class RemoteControlSupervisor:
                 return
             except (ProcessLookupError, PermissionError):
                 pass
-        proc.terminate() if terminate else proc.kill()
+        if terminate:
+            proc.terminate()
+        else:
+            proc.kill()
 
     @staticmethod
     def _warn(message: str) -> None:
