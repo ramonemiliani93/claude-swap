@@ -63,12 +63,14 @@ class RemoteControlSupervisor:
         extra_args: list[str] | None = None,
         *,
         stdout=None,
+        cwd: str | None = None,
         identity: Callable[[], tuple[str, str] | None] = SessionManager._default_login_identity,
         popen=None,
         clock: Callable[[], float] = time.monotonic,
     ):
         self.extra_args = list(extra_args or [])
         self.stdout = stdout
+        self.cwd = cwd
         self._identity = identity
         self._popen = popen or subprocess.Popen
         self._clock = clock
@@ -158,6 +160,7 @@ class RemoteControlSupervisor:
             [claude_bin, "remote-control", *self.extra_args],
             env=env,
             stdout=self.stdout,
+            cwd=self.cwd,
             # Own process group, so stopping also ends the per-conversation
             # sessions the server spawns (POSIX only).
             start_new_session=os.name == "posix",

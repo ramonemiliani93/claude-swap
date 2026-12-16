@@ -172,9 +172,14 @@ class RemoteControlSettings:
     ``claude remote-control`` server running on the active account and
     restart it when the account changes (``claude_swap.remote_control``).
     `cswap auto` takes ``--remote-control`` instead.
+
+    ``directory``: the folder the server serves and starts sessions in
+    (``~`` expands; empty means the home folder). Claude Code refuses to
+    serve a folder whose workspace trust was never accepted.
     """
 
     enabled: bool = False
+    directory: str = ""
 
 
 _SECTION_DEFAULT_SOURCES = {
@@ -292,6 +297,10 @@ SETTING_SPECS: dict[str, SettingSpec] = {
         SettingSpec(
             "remoteControl", "enabled", "enabled", "bool",
             help="Menu bar auto-switch keeps a `claude remote-control` server running on the active account",
+        ),
+        SettingSpec(
+            "remoteControl", "directory", "directory", "string",
+            help="Folder the menu bar's Remote Control server serves (default: home; must be a trusted workspace)",
         ),
     )
 }
@@ -764,10 +773,16 @@ def load_usage_settings(backup_root: Path) -> UsageSettings:
 
 
 def load_remote_control_settings(backup_root: Path) -> RemoteControlSettings:
-    """Load the remoteControl section; missing/corrupt file or non-boolean → default."""
+    """Load the remoteControl section; a missing/corrupt file or a value of the wrong type → its default."""
     section = _read_raw(settings_path(backup_root)).get("remoteControl")
-    value = section.get("enabled") if isinstance(section, dict) else None
-    return RemoteControlSettings(enabled=value) if isinstance(value, bool) else RemoteControlSettings()
+    section = section if isinstance(section, dict) else {}
+    defaults = RemoteControlSettings()
+    enabled = section.get("enabled")
+    directory = section.get("directory")
+    return RemoteControlSettings(
+        enabled=enabled if isinstance(enabled, bool) else defaults.enabled,
+        directory=directory if isinstance(directory, str) else defaults.directory,
+    )
 
 
 def save_settings(backup_root: Path, settings: AutoSwitchSettings) -> None:

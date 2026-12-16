@@ -969,8 +969,11 @@ def run(switcher) -> int:
             if self._engine is not None:
                 return
             on_event = self._on_engine_event
-            if load_remote_control_settings(self.switcher.backup_dir).enabled:
-                remote_control = RemoteControlSupervisor()
+            rc_settings = load_remote_control_settings(self.switcher.backup_dir)
+            if rc_settings.enabled:
+                remote_control = RemoteControlSupervisor(
+                    cwd=os.path.expanduser(rc_settings.directory or "~")
+                )
                 try:
                     remote_control.start()
                 except Exception as e:

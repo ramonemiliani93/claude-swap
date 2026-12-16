@@ -2048,7 +2048,7 @@ class TestAutoCommand:
         class Proc:
             pid = 1
 
-            def __init__(self, cmd, env=None, stdout=None, start_new_session=False):
+            def __init__(self, cmd, env=None, stdout=None, cwd=None, start_new_session=False):
                 self.cmd, self.stdout, self.returncode = cmd, stdout, None
                 procs.append(self)
 

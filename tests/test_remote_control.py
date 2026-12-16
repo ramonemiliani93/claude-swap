@@ -21,9 +21,10 @@ POLL = PollEvent(active=None, headroom={}, threshold=90.0)
 
 
 class FakeProc:
-    def __init__(self, argv, pid, env=None, stdout=None, start_new_session=False, hang=False):
+    def __init__(self, argv, pid, env=None, stdout=None, cwd=None, start_new_session=False, hang=False):
         self.argv, self.env, self.stdout = argv, env, stdout
         self.start_new_session = start_new_session
+        self.cwd = cwd
         self.pid = pid
         self.returncode = None
         self.hang = hang
@@ -186,3 +187,9 @@ def test_default_identity_reads_the_default_login(temp_home, monkeypatch):
 def test_server_runs_in_its_own_process_group(h):
     h.sup.start()
     assert h.procs[0].start_new_session is True
+
+
+def test_server_runs_in_the_given_folder(h):
+    h.sup.cwd = "/work"
+    h.sup.start()
+    assert h.procs[0].cwd == "/work"

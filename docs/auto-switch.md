@@ -79,6 +79,8 @@ It runs plain `claude` on the default login: `CLAUDE_CONFIG_DIR` and the variabl
 
 The menu bar does the same while its auto-switch runs and `cswap config set remoteControl.enabled true` is set. The setting is read when auto-switch starts, so turn auto-switch off and on again to apply a change. Turning auto-switch off, or quitting, stops the server.
 
+Claude Code serves only a folder whose workspace trust has been accepted (run `claude` there once), and the server's sessions start in that folder. `cswap auto` serves the folder it was started in; the menu bar serves `remoteControl.directory` (`cswap config set remoteControl.directory ~/code`), or the home folder when it is unset. The server stops the sessions it started when it is stopped; if it does not exit within 5 seconds, its whole process group is killed.
+
 ## Cron and systemd timers
 
 For cron/systemd timers, `--once` reports the outcome in its exit code (`0` switched, `1` error, `2` nothing to do, `3` blocked — no viable target), and `--json` emits one JSON event per line:

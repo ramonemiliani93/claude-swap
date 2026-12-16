@@ -286,6 +286,12 @@ class TestRemoteControlSettings:
         assert unset_setting(tmp_path, "remoteControl.enabled") is True
         assert load_remote_control_settings(tmp_path).enabled is False
 
+    def test_directory_round_trips_and_wrong_type_falls_back(self, tmp_path: Path):
+        set_setting(tmp_path, "remoteControl.directory", "~/code")
+        assert load_remote_control_settings(tmp_path).directory == "~/code"
+        settings_path(tmp_path).write_text(json.dumps({"remoteControl": {"directory": 3}}))
+        assert load_remote_control_settings(tmp_path).directory == ""
+
 
 class TestUsageSettings:
     def test_missing_file_leaves_header_probe_off(self, tmp_path: Path):
